@@ -1,0 +1,654 @@
+/**
+ * SandyWP Cloner admin UI. Self-contained (scoped under .swp), ported from the approved redesign
+ * mockup and docs/design-system.md warm-paper seaside vibe: window cards with washi tape, a
+ * traffic-light dot-row, mono kickers, and hard-offset tactile buttons. Fonts (Hind Vadodara /
+ * DM Sans) load only on this page with graceful system fallbacks.
+ */
+
+.swp {
+	/* Design-system tokens, mirrored locally so the plugin is independent of the app's app.css. */
+	--swp-bg: oklch(98% 0.004 250);
+	--swp-surface: oklch(100% 0 0);
+	--swp-paper: oklch(95% 0.008 250);
+	--swp-fg: oklch(22% 0.04 250);
+	--swp-muted: oklch(48% 0.02 250);
+	--swp-border: oklch(91% 0.006 250);
+	--swp-accent: oklch(67% 0.17 35);
+	--swp-accent-ink: oklch(40% 0.14 35);
+	--swp-leaf: oklch(62% 0.13 145);
+	--swp-leaf-ink: oklch(44% 0.12 145);
+	--swp-warn: oklch(75% 0.15 75);
+	--swp-warn-ink: oklch(42% 0.11 75);
+	--swp-danger: oklch(0.577 0.245 27.325);
+	--swp-display: "Hind Vadodara", "Avenir Next Condensed", "Trebuchet MS", system-ui, sans-serif;
+	--swp-body: "DM Sans", "Avenir Next", system-ui, -apple-system, sans-serif;
+	--swp-mono: ui-monospace, "JetBrains Mono", Menlo, monospace;
+
+	position: relative;
+	max-width: 820px;
+	margin: 24px auto 96px;
+	padding: 0 8px;
+	font-family: var(--swp-body);
+	font-size: 15px;
+	line-height: 1.55;
+	color: var(--swp-fg);
+	-webkit-font-smoothing: antialiased;
+}
+
+/* The plugin page is edge-to-edge (no WP admin gutter), matching the previous design. */
+#wpcontent {
+	padding-left: 0;
+}
+
+.swp *,
+.swp *::before,
+.swp *::after {
+	box-sizing: border-box;
+}
+
+.swp [hidden] {
+	display: none !important;
+}
+
+.swp h1,
+.swp h2,
+.swp h3 {
+	font-family: var(--swp-display);
+	font-weight: 700;
+	letter-spacing: -0.025em;
+	color: var(--swp-fg);
+	margin: 0;
+}
+
+.swp-kicker {
+	font-family: var(--swp-mono);
+	text-transform: uppercase;
+	letter-spacing: 0.12em;
+	font-size: 11px;
+	color: var(--swp-muted);
+	line-height: 1;
+	margin: 0 0 8px;
+}
+
+/* ── Window card ─────────────────────────────────────────────────────────────── */
+.swp-window {
+	position: relative;
+	overflow: visible;
+	background: var(--swp-surface);
+	border: 1px solid var(--swp-border);
+	border-radius: 16px;
+	padding: 28px 32px;
+	margin: 0 0 22px;
+	box-shadow: 0 5px 0 oklch(22% 0.04 250 / 0.065), 0 32px 78px -28px oklch(22% 0.04 250 / 0.24);
+}
+
+.swp-tape::before {
+	content: '';
+	position: absolute;
+	top: -13px;
+	left: 32px;
+	width: 70px;
+	height: 24px;
+	border-radius: 2px;
+	background: oklch(75% 0.15 75 / 0.6);
+	transform: rotate(-3deg);
+}
+
+.swp-window-head {
+	display: flex;
+	align-items: flex-start;
+	justify-content: space-between;
+	gap: 16px;
+	margin-bottom: 6px;
+}
+
+.swp-window-title {
+	font-size: 24px;
+	margin: 0;
+}
+
+.swp-window-sub {
+	color: var(--swp-muted);
+	font-size: 14px;
+	margin: 4px 0 0;
+}
+
+.swp-dots {
+	display: flex;
+	gap: 6px;
+	flex: none;
+	margin-top: 6px;
+}
+.swp-dots span {
+	width: 10px;
+	height: 10px;
+	border-radius: 999px;
+}
+.swp-dots span:nth-child(1) { background: oklch(75% 0.15 25); }
+.swp-dots span:nth-child(2) { background: oklch(82% 0.14 85); }
+.swp-dots span:nth-child(3) { background: oklch(72% 0.15 145); }
+
+/* ── Buttons ─────────────────────────────────────────────────────────────────── */
+.swp-btn {
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	gap: 8px;
+	padding: 12px 20px;
+	border-radius: 8px;
+	cursor: pointer;
+	font-family: var(--swp-display);
+	font-weight: 600;
+	font-size: 15px;
+	line-height: 1;
+	color: #fff;
+	background: var(--swp-accent);
+	border: 1px solid var(--swp-accent-ink);
+	box-shadow: 0 2px 0 var(--swp-accent-ink);
+	transition: transform 0.12s ease, box-shadow 0.12s ease;
+	text-decoration: none;
+}
+.swp-btn:hover { transform: translateY(-1px); box-shadow: 0 3px 0 var(--swp-accent-ink); color: #fff; }
+.swp-btn:active { transform: translateY(1px); box-shadow: 0 0 0 var(--swp-accent-ink); }
+.swp-btn:focus-visible { outline: 3px solid oklch(67% 0.17 35 / 0.35); outline-offset: 2px; }
+.swp-btn[disabled] { opacity: 0.6; cursor: default; transform: none; box-shadow: 0 2px 0 var(--swp-accent-ink); }
+.swp-btn-big { width: 100%; padding: 15px 20px; font-size: 16px; }
+
+.swp-btn-outline {
+	background: var(--swp-surface);
+	color: var(--swp-fg);
+	border: 1px solid var(--swp-border);
+	box-shadow: none;
+	font-weight: 600;
+}
+.swp-btn-outline:hover { border-color: var(--swp-fg); transform: none; box-shadow: none; color: var(--swp-fg); }
+
+.swp-btn-danger-quiet {
+	color: var(--swp-danger);
+	background: none;
+	border: 1px solid var(--swp-border);
+	box-shadow: none;
+	font-size: 13px;
+	padding: 9px 14px;
+}
+.swp-btn-danger-quiet:hover { border-color: var(--swp-danger); transform: none; box-shadow: none; color: var(--swp-danger); }
+
+.swp-inline { width: auto; }
+
+/* Quiet link-style button. */
+.swp-linkbtn {
+	background: none;
+	border: none;
+	box-shadow: none;
+	color: var(--swp-muted);
+	font-family: var(--swp-body);
+	font-weight: 500;
+	font-size: 13px;
+	padding: 6px 8px;
+	cursor: pointer;
+	text-decoration: none;
+}
+.swp-linkbtn:hover { color: var(--swp-fg); }
+
+/* ── Status pills ────────────────────────────────────────────────────────────── */
+.swp-pill {
+	display: inline-flex;
+	align-items: center;
+	gap: 7px;
+	border: 1px solid transparent;
+	border-radius: 999px;
+	padding: 5px 10px;
+	font-size: 12px;
+	font-weight: 650;
+	line-height: 1;
+	white-space: nowrap;
+}
+.swp-pill::before { content: ''; width: 7px; height: 7px; border-radius: 999px; background: currentColor; }
+.swp-pill-ready { color: var(--swp-leaf-ink); background: oklch(62% 0.13 145 / 0.10); border-color: oklch(62% 0.13 145 / 0.34); }
+.swp-pill-working { color: var(--swp-warn-ink); background: oklch(75% 0.15 75 / 0.14); border-color: oklch(75% 0.15 75 / 0.50); }
+
+/* ── Connection strip ────────────────────────────────────────────────────────── */
+.swp-conn-strip {
+	display: flex;
+	align-items: center;
+	gap: 12px;
+	background: var(--swp-surface);
+	border: 1px solid var(--swp-border);
+	border-radius: 12px;
+	padding: 12px 18px;
+	margin: 0 0 26px;
+	box-shadow: 0 3px 0 oklch(22% 0.04 250 / 0.05);
+	font-size: 13.5px;
+}
+.swp-conn-who { color: var(--swp-muted); }
+.swp-conn-who b { color: var(--swp-fg); font-weight: 600; }
+.swp-conn-spacer { flex: 1; }
+
+/* ── Connect-outcome notice (denied / state / error bounce-back) ──────────────── */
+.swp-notice {
+	display: flex;
+	align-items: flex-start;
+	gap: 12px;
+	border-radius: 12px;
+	padding: 14px 16px;
+	margin: 0 0 22px;
+	border: 1px solid var(--swp-border);
+	background: var(--swp-surface);
+	box-shadow: 0 3px 0 oklch(22% 0.04 250 / 0.05);
+	font-size: 13.5px;
+	line-height: 1.5;
+}
+.swp-notice-error {
+	border-color: var(--swp-danger);
+	border-left: 3px solid var(--swp-danger);
+	background: color-mix(in oklch, var(--swp-danger) 6%, var(--swp-surface));
+}
+.swp-notice-info {
+	border-left: 3px solid var(--swp-warn);
+	background: oklch(75% 0.15 75 / 0.08);
+}
+.swp-notice-body { flex: 1; }
+.swp-notice-body p { margin: 0; color: var(--swp-fg); }
+.swp-notice-detail { margin-top: 6px !important; color: var(--swp-muted) !important; font-family: var(--swp-mono); font-size: 12px; }
+.swp-notice-x {
+	flex: none;
+	background: none;
+	border: none;
+	cursor: pointer;
+	font-size: 20px;
+	line-height: 1;
+	color: var(--swp-muted);
+	padding: 0 2px;
+}
+.swp-notice-x:hover { color: var(--swp-fg); }
+
+/* ── Pre-flight manifest ─────────────────────────────────────────────────────── */
+.swp-manifest {
+	display: grid;
+	grid-template-columns: repeat(3, 1fr);
+	gap: 1px;
+	background: var(--swp-border);
+	border: 1px solid var(--swp-border);
+	border-radius: 12px;
+	overflow: hidden;
+	margin: 20px 0 6px;
+}
+.swp-manifest > div { background: var(--swp-paper); padding: 14px 18px; }
+.swp-manifest .swp-k { font-family: var(--swp-mono); font-size: 10.5px; text-transform: uppercase; letter-spacing: 0.1em; color: var(--swp-muted); }
+.swp-manifest .swp-v { font-family: var(--swp-display); font-weight: 700; font-size: 22px; letter-spacing: -0.02em; font-variant-numeric: tabular-nums; margin-top: 2px; min-height: 26px; }
+.swp-manifest .swp-v small { font-size: 13px; font-weight: 600; color: var(--swp-muted); letter-spacing: 0; }
+
+/* Caption under the manifest: the sizes above are raw/uncompressed, so left-align the muted note
+   with the grid and pull it tight rather than centering it like the button's fineprint. */
+.swp-manifest-note { text-align: left; margin: 8px 2px 0; }
+
+/* Skeleton shimmer while sizing loads. */
+.swp-skel {
+	display: inline-block;
+	width: 52px;
+	height: 20px;
+	border-radius: 6px;
+	background: linear-gradient(90deg, oklch(92% 0.01 250), oklch(96% 0.006 250), oklch(92% 0.01 250));
+	background-size: 200% 100%;
+	animation: swp-shimmer-bg 1.4s linear infinite;
+	vertical-align: middle;
+}
+@keyframes swp-shimmer-bg { from { background-position: 200% 0; } to { background-position: -200% 0; } }
+
+/* ── Trim the clone ──────────────────────────────────────────────────────────── */
+.swp-trim { margin: 18px 0 22px; border: 1px solid var(--swp-border); border-radius: 12px; }
+.swp-trim summary {
+	list-style: none;
+	cursor: pointer;
+	padding: 13px 18px;
+	display: flex;
+	align-items: center;
+	gap: 10px;
+	font-weight: 600;
+	font-size: 13.5px;
+	color: var(--swp-fg);
+}
+.swp-trim summary::-webkit-details-marker { display: none; }
+.swp-trim .swp-chev { transition: transform 0.15s; color: var(--swp-muted); font-size: 11px; }
+.swp-trim[open] summary .swp-chev { transform: rotate(90deg); }
+.swp-trim .swp-save-hint { margin-left: auto; font-family: var(--swp-mono); font-size: 11px; color: var(--swp-leaf-ink); font-weight: 500; }
+.swp-trim-body { border-top: 1px solid var(--swp-border); padding: 8px; }
+.swp-trim-row {
+	display: flex;
+	align-items: center;
+	gap: 12px;
+	padding: 10px 12px;
+	border-radius: 8px;
+	cursor: pointer;
+}
+.swp-trim-row:hover { background: var(--swp-paper); }
+.swp-trim-row input { width: 16px; height: 16px; accent-color: var(--swp-accent); margin: 0; }
+.swp-trim-row .swp-lbl { flex: 1; font-size: 13.5px; }
+.swp-trim-row .swp-lbl small { display: block; color: var(--swp-muted); font-size: 12px; }
+.swp-trim-row .swp-delta { font-family: var(--swp-mono); font-size: 12px; color: var(--swp-muted); font-variant-numeric: tabular-nums; }
+.swp-trim-row .swp-delta.swp-big-save { color: var(--swp-leaf-ink); font-weight: 600; }
+
+.swp-fineprint { text-align: center; font-size: 12.5px; color: var(--swp-muted); margin: 12px 0 0; }
+
+.swp-cron-notice {
+	margin: 6px 0 16px;
+	padding: 12px 16px;
+	border-radius: 10px;
+	border: 1px solid oklch(75% 0.15 75 / 0.5);
+	background: oklch(75% 0.15 75 / 0.12);
+	color: var(--swp-warn-ink);
+	font-size: 13px;
+}
+
+/* ── Staged checklist ────────────────────────────────────────────────────────── */
+.swp-stages { display: flex; flex-direction: column; gap: 0; margin: 22px 0 8px; }
+.swp-stage { display: flex; gap: 14px; align-items: flex-start; position: relative; padding-bottom: 20px; }
+.swp-stage:last-child { padding-bottom: 0; }
+.swp-stage::before {
+	content: '';
+	position: absolute;
+	left: 11px;
+	top: 26px;
+	bottom: 2px;
+	width: 2px;
+	background: var(--swp-border);
+	border-radius: 2px;
+}
+.swp-stage:last-child::before { display: none; }
+.swp-mark {
+	width: 24px;
+	height: 24px;
+	border-radius: 999px;
+	flex: none;
+	z-index: 1;
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	font-size: 12px;
+	font-weight: 700;
+	background: var(--swp-paper);
+	border: 2px solid var(--swp-border);
+	color: var(--swp-muted);
+}
+.swp-stage.swp-done .swp-mark { background: var(--swp-leaf); border-color: var(--swp-leaf); color: #fff; }
+.swp-stage.swp-done::before { background: var(--swp-leaf); }
+.swp-stage.swp-active .swp-mark { background: var(--swp-surface); border-color: var(--swp-accent); color: var(--swp-accent); }
+.swp-stage.swp-active .swp-mark::after {
+	content: '';
+	width: 8px;
+	height: 8px;
+	border-radius: 999px;
+	background: var(--swp-accent);
+	animation: swp-pulse 1.4s ease-in-out infinite;
+}
+@keyframes swp-pulse { 0%, 100% { opacity: 1; transform: scale(1); } 50% { opacity: 0.4; transform: scale(0.7); } }
+.swp-stage-body { flex: 1; padding-top: 1px; }
+.swp-stage-t { font-weight: 600; font-size: 14px; }
+.swp-stage.swp-pending .swp-stage-t { color: var(--swp-muted); font-weight: 500; }
+.swp-stage-d { font-size: 12.5px; color: var(--swp-muted); }
+.swp-mono { font-family: var(--swp-mono); font-variant-numeric: tabular-nums; font-size: 11.5px; }
+
+.swp-bar { height: 8px; border-radius: 99px; background: var(--swp-paper); border: 1px solid var(--swp-border); overflow: hidden; margin-top: 8px; }
+.swp-bar-fill {
+	height: 100%;
+	width: 2%;
+	border-radius: 99px;
+	position: relative;
+	background: linear-gradient(90deg, var(--swp-accent), oklch(72% 0.16 55));
+	transition: width 0.4s ease;
+}
+.swp-bar-fill::after {
+	content: '';
+	position: absolute;
+	inset: 0;
+	background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.35), transparent);
+	animation: swp-shimmer 1.8s linear infinite;
+}
+@keyframes swp-shimmer { from { transform: translateX(-100%); } to { transform: translateX(100%); } }
+
+/* Indeterminate bar: no known percent yet (restore started but the worker hasn't numbered a step),
+   so sweep a segment across to signal "running" rather than showing an empty or frozen bar. */
+.swp-bar-fill.swp-indeterminate {
+	width: 40% !important;
+	transition: none;
+	animation: swp-indeterminate 1.6s ease-in-out infinite;
+}
+.swp-bar-fill.swp-indeterminate::after { display: none; }
+@keyframes swp-indeterminate { 0% { transform: translateX(-120%); } 100% { transform: translateX(320%); } }
+
+.swp-restore-heartbeat { margin-top: 6px; color: var(--swp-muted); }
+
+.swp-progress-foot { display: flex; align-items: center; justify-content: space-between; gap: 16px; margin-top: 18px; }
+.swp-progress-foot .swp-note { font-size: 12.5px; color: var(--swp-muted); max-width: 46ch; margin: 0; }
+
+.swp-alt-clone {
+	margin: 14px 0 0;
+	padding: 14px 16px;
+	border-radius: 10px;
+	border: 1px solid oklch(75% 0.15 75 / 0.5);
+	background: oklch(75% 0.15 75 / 0.10);
+}
+.swp-alt-clone-hint { margin: 0 0 10px; font-size: 13px; color: var(--swp-warn-ink); }
+
+/* ── Success ─────────────────────────────────────────────────────────────────── */
+.swp-success { text-align: center; padding: 10px 0 4px; }
+.swp-badge {
+	width: 56px;
+	height: 56px;
+	margin: 0 auto 14px;
+	border-radius: 999px;
+	background: oklch(62% 0.13 145 / 0.12);
+	border: 2px solid var(--swp-leaf);
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	color: var(--swp-leaf-ink);
+	font-size: 26px;
+	font-weight: 800;
+	animation: swp-pop 0.62s cubic-bezier(0.2, 1.35, 0.36, 1);
+}
+@keyframes swp-pop { 0% { transform: scale(0.4); opacity: 0; } 70% { transform: scale(1.08); } 100% { transform: scale(1); opacity: 1; } }
+.swp-success h3 { font-size: 26px; margin: 0 0 4px; }
+.swp-success-sub { color: var(--swp-muted); margin: 0 0 20px; font-size: 14px; }
+.swp-url-chip {
+	display: flex;
+	align-items: center;
+	gap: 10px;
+	background: var(--swp-paper);
+	border: 1px solid var(--swp-border);
+	border-radius: 10px;
+	padding: 12px 16px;
+	margin: 0 auto 18px;
+	max-width: 480px;
+}
+.swp-url-chip .swp-url { flex: 1; font-family: var(--swp-mono); font-size: 13px; text-align: left; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.swp-url-chip button {
+	font-family: var(--swp-mono);
+	font-size: 11px;
+	text-transform: uppercase;
+	letter-spacing: 0.08em;
+	background: none;
+	border: 1px solid var(--swp-border);
+	border-radius: 6px;
+	padding: 6px 10px;
+	cursor: pointer;
+	color: var(--swp-muted);
+}
+.swp-url-chip button:hover { color: var(--swp-fg); border-color: var(--swp-fg); }
+.swp-success-actions { display: flex; gap: 10px; justify-content: center; align-items: center; }
+.swp-expiry-note { font-size: 12px; color: var(--swp-muted); margin-top: 16px; }
+.swp-success-dismiss { margin-top: 8px; }
+
+/* ── Error ───────────────────────────────────────────────────────────────────── */
+.swp-err-head { display: flex; gap: 14px; align-items: flex-start; }
+.swp-err-icon {
+	width: 40px;
+	height: 40px;
+	border-radius: 999px;
+	flex: none;
+	background: color-mix(in oklch, var(--swp-danger) 10%, white);
+	border: 2px solid var(--swp-danger);
+	color: var(--swp-danger);
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	font-weight: 800;
+	font-size: 18px;
+}
+.swp-err-head h3 { margin: 2px 0 2px; font-size: 18px; }
+.swp-err-head p { margin: 0; color: var(--swp-muted); font-size: 13.5px; }
+.swp-err-hint {
+	margin: 18px 0 0;
+	background: var(--swp-paper);
+	border: 1px solid var(--swp-border);
+	border-left: 3px solid var(--swp-warn);
+	border-radius: 0 10px 10px 0;
+	padding: 14px 18px;
+	font-size: 13.5px;
+}
+.swp-err-hint .swp-k { font-family: var(--swp-mono); font-size: 10.5px; text-transform: uppercase; letter-spacing: 0.1em; color: var(--swp-warn-ink); display: block; margin-bottom: 4px; }
+.swp-err-actions { display: flex; gap: 10px; margin-top: 18px; flex-wrap: wrap; }
+
+/* ── First-run connect + token fallback ──────────────────────────────────────── */
+.swp-connect-alt { text-align: center; margin: 12px 0 0; }
+.swp-token-fallback { margin-top: 18px; border-top: 1px solid var(--swp-border); padding-top: 16px; }
+.swp-steps { margin: 0 0 4px; padding: 0; list-style: none; counter-reset: swp-s; }
+.swp-steps li {
+	counter-increment: swp-s;
+	display: flex;
+	gap: 12px;
+	align-items: baseline;
+	padding: 7px 0;
+	font-size: 13.5px;
+	color: var(--swp-muted);
+}
+.swp-steps li::before {
+	content: counter(swp-s);
+	font-family: var(--swp-mono);
+	font-size: 11px;
+	background: var(--swp-paper);
+	border: 1px solid var(--swp-border);
+	border-radius: 999px;
+	width: 22px;
+	height: 22px;
+	flex: none;
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	color: var(--swp-fg);
+	font-weight: 600;
+	position: relative;
+	top: 4px;
+}
+.swp-steps a { color: var(--swp-accent); font-weight: 600; text-decoration: none; }
+.swp-steps a:hover { text-decoration: underline; }
+
+.swp-field { display: block; margin: 18px 0 14px; }
+.swp-field > span {
+	display: block;
+	font-family: var(--swp-mono);
+	text-transform: uppercase;
+	letter-spacing: 0.1em;
+	font-size: 11.5px;
+	color: var(--swp-muted);
+	margin-bottom: 7px;
+}
+.swp-field input {
+	width: 100%;
+	min-height: 48px;
+	border: 1px solid var(--swp-border);
+	border-radius: 8px;
+	background: var(--swp-bg);
+	color: var(--swp-fg);
+	padding: 12px 14px;
+	font-family: var(--swp-mono);
+	font-size: 14px;
+}
+.swp-field input:focus { outline: none; border-color: var(--swp-accent); background: var(--swp-surface); box-shadow: 0 0 0 3px oklch(67% 0.17 35 / 0.15); }
+.swp-valid { display: flex; align-items: center; gap: 6px; margin-top: 8px; font-size: 12.5px; font-weight: 600; }
+.swp-valid-ok { color: var(--swp-leaf-ink); }
+.swp-valid-bad { color: var(--swp-danger); }
+.swp-valid-pending { color: var(--swp-muted); }
+
+/* ── Recent clones ───────────────────────────────────────────────────────────── */
+.swp-history { margin-top: 4px; }
+.swp-history h3 { font-size: 15px; margin: 0 0 12px; }
+.swp-h-row {
+	display: flex;
+	align-items: center;
+	gap: 14px;
+	padding: 12px 4px;
+	border-top: 1px solid var(--swp-border);
+	font-size: 13.5px;
+}
+.swp-h-date { font-family: var(--swp-mono); font-size: 12px; color: var(--swp-muted); width: 64px; flex: none; font-variant-numeric: tabular-nums; }
+.swp-h-url { flex: 1; font-family: var(--swp-mono); font-size: 12.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.swp-h-size { font-family: var(--swp-mono); font-size: 12px; color: var(--swp-muted); font-variant-numeric: tabular-nums; }
+.swp-h-open { color: var(--swp-accent); font-weight: 600; text-decoration: none; font-size: 13px; }
+.swp-h-open:hover { text-decoration: underline; }
+
+/* ── Diagnostics ─────────────────────────────────────────────────────────────── */
+.swp-diag summary {
+	list-style: none;
+	cursor: pointer;
+	font-family: var(--swp-display);
+	font-weight: 700;
+	font-size: 16px;
+	letter-spacing: -0.02em;
+	color: var(--swp-fg);
+}
+.swp-diag summary::-webkit-details-marker { display: none; }
+.swp-diag-hint { font-size: 13px; color: var(--swp-muted); margin: 12px 0; }
+.swp-diag-list { list-style: none; margin: 16px 0 0; padding: 0; }
+.swp-diag-item {
+	display: flex;
+	gap: 12px;
+	align-items: flex-start;
+	padding: 12px 0;
+	border-top: 1px solid var(--swp-border);
+}
+.swp-diag-icon { width: 18px; height: 18px; border-radius: 999px; flex: none; margin-top: 2px; }
+.swp-diag-item.is-pass .swp-diag-icon { background: oklch(62% 0.13 145 / 0.18); border: 2px solid var(--swp-leaf); }
+.swp-diag-item.is-fail .swp-diag-icon { background: color-mix(in oklch, var(--swp-danger) 12%, white); border: 2px solid var(--swp-danger); }
+.swp-diag-item.is-info .swp-diag-icon { background: oklch(58% 0.09 240 / 0.14); border: 2px solid oklch(58% 0.09 240); }
+.swp-diag-body { display: flex; flex-direction: column; gap: 2px; }
+.swp-diag-label { font-weight: 600; font-size: 13.5px; }
+.swp-diag-detail { font-size: 12.5px; color: var(--swp-muted); }
+.swp-diag-force { margin-top: 16px; padding: 14px 16px; border-radius: 10px; border: 1px solid oklch(75% 0.15 75 / 0.5); background: oklch(75% 0.15 75 / 0.10); }
+.swp-diag-log { margin-top: 16px; }
+.swp-diag-log-title { font-family: var(--swp-mono); font-size: 11px; text-transform: uppercase; letter-spacing: 0.1em; color: var(--swp-muted); margin: 0 0 6px; }
+.swp-diag-log pre {
+	margin: 0;
+	padding: 12px 14px;
+	background: var(--swp-paper);
+	border: 1px solid var(--swp-border);
+	border-radius: 8px;
+	font-family: var(--swp-mono);
+	font-size: 12px;
+	color: var(--swp-fg);
+	overflow-x: auto;
+	white-space: pre-wrap;
+	word-break: break-word;
+}
+
+/* ── Responsive + reduced motion ─────────────────────────────────────────────── */
+@media (max-width: 640px) {
+	.swp-manifest { grid-template-columns: 1fr; }
+	.swp-window { padding: 22px 20px; }
+	.swp-progress-foot { flex-direction: column; align-items: flex-start; }
+	.swp-success-actions { flex-direction: column; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+	.swp-stage.swp-active .swp-mark::after,
+	.swp-bar-fill::after,
+	.swp-bar-fill.swp-indeterminate,
+	.swp-badge,
+	.swp-skel {
+		animation: none;
+	}
+	.swp-btn,
+	.swp-bar-fill {
+		transition: none;
+	}
+}
