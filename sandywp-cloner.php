@@ -3,7 +3,7 @@
  * Plugin Name:       SandyWP Cloner
  * Plugin URI:        https://sandywp.com/cloner
  * Description:       Clone this WordPress site into a fresh SandyWP sandbox database, themes, plugins and media in one click. Runs in the background with a live status screen.
- * Version:           4.8.1
+ * Version:           4.8.2
  * Requires at least: 5.8
  * Requires PHP:      7.4
  * Author:            SandyWP
@@ -20,7 +20,7 @@ namespace SandyWP\Cloner;
 
 defined( 'ABSPATH' ) || exit;
 
-define( 'SANDYWP_CLONER_VERSION', '4.8.1' );
+define( 'SANDYWP_CLONER_VERSION', '4.8.2' );
 define( 'SANDYWP_CLONER_FILE', __FILE__ );
 define( 'SANDYWP_CLONER_DIR', plugin_dir_path( __FILE__ ) );
 define( 'SANDYWP_CLONER_URL', plugin_dir_url( __FILE__ ) );

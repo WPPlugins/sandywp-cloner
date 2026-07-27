@@ -52,7 +52,7 @@ class Api_Client {
 	 * @param array  $args wp_remote_request args.
 	 * @param string $step Label for error messages.
 	 * @return array WP HTTP response.
-	 * @throws \RuntimeException On non-success after retries.
+	 * @throws Api_Error|\RuntimeException On non-success after retries.
 	 */
 	public function request( $url, array $args, $step ) {
 		$headers            = isset( $args['headers'] ) ? $args['headers'] : array();
@@ -203,7 +203,7 @@ class Api_Client {
 	 * @param array  $args wp_remote_request args.
 	 * @param string $step Label for error messages.
 	 * @return array WP HTTP response.
-	 * @throws \RuntimeException On non-success after retries.
+	 * @throws Api_Error|\RuntimeException On non-success after retries.
 	 */
 	private static function send( $url, array $args, $step ) {
 		$last_error = __( 'unknown error', 'sandywp-cloner' );
@@ -224,18 +224,14 @@ class Api_Client {
 				if ( 409 === $code ) {
 					throw new Cancelled( 'canceled' );
 				}
-				// Other 4xx (except 429) is not retryable.
+				// Other 4xx (except 429) is not retryable. Prefer SandyWP's own error body over a
+				// bare status code. api_error_for() builds the message from SandyWP's own JSON error
+				// body, not raw markup output; esc_html()-ing it would HTML-entity-encode punctuation
+				// (e.g. turn an apostrophe into "&#039;") before it reaches admin.js, which renders it
+				// as plain text via `.textContent`, never as markup. See api_error_for()'s docblock.
 				if ( $code < 500 && 429 !== $code ) {
-					throw new \RuntimeException(
-						esc_html(
-							sprintf(
-								/* translators: 1: step name, 2: HTTP status code. */
-								__( '%1$s returned HTTP %2$d', 'sandywp-cloner' ),
-								$step,
-								$code
-							)
-						)
-					);
+					// phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- see comment above; message is plain text, never markup.
+					throw self::api_error_for( $response, $step, $code );
 				}
 				$last_error = 'HTTP ' . $code;
 			} else {
@@ -258,5 +254,45 @@ class Api_Client {
 				)
 			)
 		);
+	}
+
+	/**
+	 * Build the exception for a non-retryable HTTP error. SandyWP's API responds with
+	 * `{ "error": { "code": "...", "message": "..." } }` (see errorResponse() in Main); prefer
+	 * that real message, and carry its code on the exception, so e.g. a storage-quota rejection
+	 * reads as "Your plan allows 5GB storage..." instead of the bare "Finalize import returned
+	 * HTTP 402" that told the customer nothing actionable. Falls back to the "<step> returned
+	 * HTTP <code>" string when the body is missing, isn't JSON, or has no `error.message`, so a
+	 * non-SandyWP failure (proxy error page, etc.) still reports something.
+	 *
+	 * Deliberately not esc_html()'d, unlike the plain fallback strings elsewhere in this class:
+	 * this message is never echoed into markup. It flows through Status_Store's transient and
+	 * the AJAX JSON response into admin.js, which renders it with `.textContent`. HTML-entity-
+	 * encoding an apostrophe here (Main's messages read "You're currently using…") would show up
+	 * to the user as the literal text "You&#039;re currently using…".
+	 *
+	 * @param array  $response WP HTTP response.
+	 * @param string $step     Label for the fallback message.
+	 * @param int    $code     HTTP status code.
+	 * @return Api_Error
+	 */
+	private static function api_error_for( array $response, $step, $code ) {
+		$body      = self::json( $response );
+		$api_error = ( is_array( $body ) && isset( $body['error'] ) && is_array( $body['error'] ) ) ? $body['error'] : array();
+		$message   = ( isset( $api_error['message'] ) && is_string( $api_error['message'] ) && '' !== $api_error['message'] )
+			? $api_error['message']
+			: '';
+		$api_code  = ( isset( $api_error['code'] ) && is_string( $api_error['code'] ) ) ? $api_error['code'] : '';
+
+		if ( '' === $message ) {
+			$message = sprintf(
+				/* translators: 1: step name, 2: HTTP status code. */
+				__( '%1$s returned HTTP %2$d', 'sandywp-cloner' ),
+				$step,
+				$code
+			);
+		}
+
+		return new Api_Error( $message, $api_code );
 	}
 }

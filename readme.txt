@@ -4,7 +4,7 @@ Tags: migration, clone, staging, sandbox, backup
 Requires at least: 5.8
 Tested up to: 7.0
 Requires PHP: 7.4
-Stable tag: 4.8.1
+Stable tag: 4.8.2
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -83,6 +83,10 @@ Your SandyWP URL and API token are stored in your site's options so you can re-c
 3. Your sandbox is live, with a direct link and a one-click logged-in admin login.
 
 == Changelog ==
+
+= 4.8.2 =
+* Failed clones now show SandyWP's actual error message (for example, why a restore was rejected) instead of a generic "returned HTTP 402"-style code.
+* Added a storage-quota check before the upload starts: a clone that would put your sandbox over its storage limit is now rejected right away, instead of failing only after the full upload finishes.
 
 = 4.8.1 =
 * The clone screen now notes that the database and files/media sizes are measured before compression, so the actual upload is usually smaller than the figures shown.

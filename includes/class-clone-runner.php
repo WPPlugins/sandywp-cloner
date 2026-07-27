@@ -143,7 +143,7 @@ class Clone_Runner {
 			$this->status->log( sprintf( 'Run started (id: %s)', $run_id ) );
 
 			$this->status->progress( 'creating', 8, __( 'Creating the import on SandyWP…', 'sandywp-cloner' ) );
-			$import_id = $this->create_import( $api );
+			$import_id = $this->create_import( $api, $options );
 			$this->status->set_import_id( $import_id );
 			$this->status->log( sprintf( 'Import created (id: %s)', $import_id ) );
 
@@ -176,7 +176,11 @@ class Clone_Runner {
 			$this->discard_archive( $archive );
 			$this->status->reset();
 		} catch ( \Throwable $error ) {
-			$this->status->log( sprintf( 'Error: %s', $error->getMessage() ) );
+			// The debug log additionally carries the API's error code (Api_Error only) for
+			// troubleshooting; the user-facing failed message stays the plain getMessage() so
+			// classifyError() in admin.js can pattern-match it (e.g. the 'quota' bucket).
+			$api_code = ( $error instanceof Api_Error && '' !== $error->code ) ? " [{$error->code}]" : '';
+			$this->status->log( sprintf( 'Error: %s%s', $error->getMessage(), $api_code ) );
 			if ( $producer ) {
 				$producer->abort();
 			}
@@ -213,11 +217,21 @@ class Clone_Runner {
 	}
 
 	/**
-	 * @param Api_Client $api API client.
+	 * @param Api_Client $api     API client.
+	 * @param array      $options This run's export exclusions (see declared_size_bytes()),
+	 *                            carried along so SandyWP's pre-upload quota check sees the size
+	 *                            of the clone this run will actually produce, not the untrimmed one.
 	 * @return string Import id.
-	 * @throws \RuntimeException On failure.
+	 * @throws Api_Error|\RuntimeException On failure (e.g. HTTP 402 when the estimated size
+	 *                                     would put the sandbox over its storage quota).
 	 */
-	private function create_import( Api_Client $api ) {
+	private function create_import( Api_Client $api, array $options = array() ) {
+		$request_body = array( 'sourceUrl' => home_url() );
+		$declared     = $this->declared_size_bytes( $options );
+		if ( null !== $declared ) {
+			$request_body['declaredSizeBytes'] = $declared;
+		}
+
 		$body = Api_Client::json(
 			$api->request(
 				$api->url( '/api/app/imports' ),
@@ -225,7 +239,7 @@ class Clone_Runner {
 					'method'  => 'POST',
 					'timeout' => 60,
 					'headers' => array( 'Content-Type' => 'application/json' ),
-					'body'    => wp_json_encode( array( 'sourceUrl' => home_url() ) ),
+					'body'    => wp_json_encode( $request_body ),
 				),
 				'Create import'
 			)
@@ -235,6 +249,35 @@ class Clone_Runner {
 			throw new \RuntimeException( esc_html__( 'SandyWP did not return an import id.', 'sandywp-cloner' ) );
 		}
 		return (string) $import_id;
+	}
+
+	/**
+	 * Best-effort estimate of this run's incoming UNCOMPRESSED size, from Preflight's cached
+	 * totalBytes (dbBytes + filesBytes) minus whichever Trim exclusions this run applied same
+	 * $options that Archive_Builder::build() honors and Preflight's own `deltas` are keyed by, so
+	 * e.g. a "Retry without media" run declares the trimmed size, not the original one. Lets
+	 * SandyWP reject an over-quota clone before a single byte uploads (see create_import()).
+	 *
+	 * Deliberately swallows any Preflight failure and returns null (SandyWP then just skips its
+	 * pre-check): a sizing ESTIMATE must never be the reason an otherwise-good clone can't start.
+	 *
+	 * @param array $options This run's export exclusions.
+	 * @return int|null Estimated bytes, or null if it could not be computed.
+	 */
+	private function declared_size_bytes( array $options ) {
+		try {
+			$preflight = ( new Preflight() )->get();
+		} catch ( \Throwable $error ) {
+			return null;
+		}
+		$total  = isset( $preflight['totalBytes'] ) ? (int) $preflight['totalBytes'] : 0;
+		$deltas = isset( $preflight['deltas'] ) && is_array( $preflight['deltas'] ) ? $preflight['deltas'] : array();
+		foreach ( $deltas as $key => $bytes ) {
+			if ( ! empty( $options[ $key ] ) ) {
+				$total -= (int) $bytes;
+			}
+		}
+		return max( 0, $total );
 	}
 
 	/**
