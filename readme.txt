@@ -2,9 +2,9 @@
 Contributors: sandywphq, rizaardiyanto
 Tags: migration, clone, staging, sandbox, backup
 Requires at least: 5.8
-Tested up to: 7.0
+Tested up to: 7.1
 Requires PHP: 7.4
-Stable tag: 4.8.2
+Stable tag: 4.8.3
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -83,6 +83,9 @@ Your SandyWP URL and API token are stored in your site's options so you can re-c
 3. Your sandbox is live, with a direct link and a one-click logged-in admin login.
 
 == Changelog ==
+
+= 4.8.3 =
+* Confirmed compatibility with WordPress 7.1.
 
 = 4.8.2 =
 * Failed clones now show SandyWP's actual error message (for example, why a restore was rejected) instead of a generic "returned HTTP 402"-style code.
