@@ -276,8 +276,24 @@ class Archive_Builder {
 		// (wp_blogs, wp_site, wp_sitemeta, wp_2_*, …) no matter which blog the cloner runs from. On
 		// single-site base_prefix === prefix, so this is a no-op there.
 		$like = $wpdb->esc_like( $wpdb->base_prefix ) . '%';
+		// SHOW FULL TABLES (not SHOW TABLES) so VIEWs can be told apart from base tables by
+		// Table_type. A view must be created AFTER every table it selects from, or the import dies
+		// with "Table … doesn't exist" the moment the alphabetical order puts the view first
+		// (mysqldump solves this with placeholder tables; we simply emit views last).
 		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- export needs the live table list.
-		$tables = $wpdb->get_col( $wpdb->prepare( 'SHOW TABLES LIKE %s', $like ) );
+		$rows_full = $wpdb->get_results( $wpdb->prepare( 'SHOW FULL TABLES LIKE %s', $like ), ARRAY_N );
+		$tables    = array();
+		$views     = array();
+		foreach ( (array) $rows_full as $row ) {
+			if ( ! isset( $row[0] ) ) {
+				continue;
+			}
+			if ( isset( $row[1] ) && 'VIEW' === strtoupper( (string) $row[1] ) ) {
+				$views[] = $row[0];
+			} else {
+				$tables[] = $row[0];
+			}
+		}
 
 		foreach ( (array) $tables as $table ) {
 			$this->maybe_cancel( $should_cancel );
@@ -354,6 +370,33 @@ class Archive_Builder {
 					$offset += $limit;
 				} while ( $count === $limit );
 			}
+		}
+
+		// Views last: every base table they read now exists. DEFINER is stripped so the view is
+		// owned by whoever runs the import the source's DB user does not exist on the sandbox, and
+		// a DEFINER pointing at a missing account makes the CREATE (or later use) fail.
+		foreach ( $views as $view ) {
+			$this->maybe_cancel( $should_cancel );
+			// Same identifier guard as the table loop: a real, backtick-free name from SHOW FULL TABLES.
+			if ( ! is_string( $view ) || '' === $view || false !== strpos( $view, '`' ) ) {
+				continue;
+			}
+			// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.PreparedSQL.NotPrepared, WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.DirectDatabaseQuery.SchemaChange, PluginCheck.Security.DirectDB.UnescapedDBParameter -- validated identifier; read-only schema query.
+			$create_view = $wpdb->get_row( "SHOW CREATE VIEW `{$view}`", ARRAY_N );
+			if ( ! $create_view || ! isset( $create_view[1] ) ) {
+				continue;
+			}
+			// Matches both a backtick-quoted DEFINER (`user`@`host`, which may hold spaces) and the
+			// bare form; the quoted alternative allows the doubled-backtick escape.
+			$sql = preg_replace(
+				'/\sDEFINER\s*=\s*(?:`(?:[^`]|``)*`|[^\s@]+)@(?:`(?:[^`]|``)*`|[^\s]+)\s/i',
+				' ',
+				(string) $create_view[1],
+				1
+			);
+			// A stale base table of the same name would block CREATE VIEW, and DROP TABLE does not
+			// remove a view drop both shapes before recreating.
+			$emit( "\nDROP TABLE IF EXISTS `{$view}`;\nDROP VIEW IF EXISTS `{$view}`;\n" . $sql . ";\n" );
 		}
 
 		$emit( "\nCOMMIT;\nSET UNIQUE_CHECKS=1;\nSET FOREIGN_KEY_CHECKS=1;\nSET SQL_MODE=@OLD_SQL_MODE;\n" );
