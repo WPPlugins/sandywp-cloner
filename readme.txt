@@ -4,7 +4,7 @@ Tags: migration, clone, staging, sandbox, backup
 Requires at least: 5.8
 Tested up to: 7.1
 Requires PHP: 7.4
-Stable tag: 4.8.4
+Stable tag: 4.8.5
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -83,6 +83,9 @@ Your SandyWP URL and API token are stored in your site's options so you can re-c
 3. Your sandbox is live, with a direct link and a one-click logged-in admin login.
 
 == Changelog ==
+
+= 4.8.5 =
+* Fixed: clones from WP Engine (and other hosts that leave root-owned files in wp-content) stopped with "Could not read file for tar: .../wp-content/mysql.sql". WP Engine's nightly database snapshot is no longer copied, since the clone exports the database itself, and any file PHP cannot read is now skipped instead of failing the whole clone.
 
 = 4.8.4 =
 * Fixed: sites that use MySQL database views (for example Uncanny Automator's log views) failed to clone. The export wrote each view before the tables it reads, so the import stopped with a "Table ... doesn't exist" error and the rest of the database was never loaded. Views are now written at the end of the dump, and the source database user is no longer baked into them.

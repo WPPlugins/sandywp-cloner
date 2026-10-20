@@ -60,14 +60,14 @@ class Tar_Stream_Writer {
 		// phpcs:ignore Universal.Operators.DisallowShortTernary.Found -- deliberate: fileperms() returns false (or 0 perms) on failure, both of which should fall back to 0644.
 		$mode = ( fileperms( $fs_path ) & 0777 ) ?: 0644;
 
-		$this->write_header( $name, $size, '0', $mode, $mtime );
-
+		// Open before writing the header, so a failure never leaves a header without its body.
 		// phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fopen -- streaming our own archive payload.
 		$handle = fopen( $fs_path, 'rb' );
 		if ( ! $handle ) {
 			throw new \RuntimeException( 'Could not read file for tar: ' . esc_html( $fs_path ) );
 		}
 		try {
+			$this->write_header( $name, $size, '0', $mode, $mtime );
 			$written = 0;
 			while ( ! feof( $handle ) ) {
 				// phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fread -- streaming our own archive payload.

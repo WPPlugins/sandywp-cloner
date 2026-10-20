@@ -29,6 +29,9 @@ class Archive_Builder {
 		'plugins/sandywp-cloner',
 		'plugins/sandywp-helper.php',
 		'mu-plugins/sandywp-helper.php',
+		// WP Engine's nightly database snapshot. The clone dumps the database itself, and the
+		// host makes this file unreadable to PHP anyway.
+		'mysql.sql',
 	);
 
 	/**
@@ -651,24 +654,14 @@ class Archive_Builder {
 		$skip_paths = $this->file_excludes( $options );
 		$source_dir = wp_normalize_path( rtrim( WP_CONTENT_DIR, '/' ) );
 
-		$filter = new \RecursiveCallbackFilterIterator(
-			new \RecursiveDirectoryIterator( $source_dir, \FilesystemIterator::SKIP_DOTS ),
-			function ( $current ) use ( $source_dir, $skip_paths ) {
-				if ( $current->isLink() ) {
-					return false;
-				}
-				$relative = ltrim( substr( wp_normalize_path( $current->getPathname() ), strlen( $source_dir ) ), '/' );
-				return '' === $relative ? true : ! $this->should_skip( $relative, $skip_paths );
-			}
-		);
-		$iterator = new \RecursiveIteratorIterator( $filter, \RecursiveIteratorIterator::SELF_FIRST );
+		$iterator = $this->content_iterator( $source_dir, $skip_paths );
 
 		$seen = 0;
 		foreach ( $iterator as $item ) {
 			if ( 0 === ( ++$seen % 300 ) ) {
 				$this->maybe_cancel( $should_cancel );
 			}
-			if ( $item->isDir() || $item->isLink() ) {
+			if ( $item->isDir() ) {
 				continue;
 			}
 			$relative = ltrim( substr( wp_normalize_path( $item->getPathname() ), strlen( $source_dir ) ), '/' );
@@ -744,17 +737,7 @@ class Archive_Builder {
 		$prefix     = '' === $prefix ? '' : trim( $prefix, '/' ) . '/';
 		$can_store  = method_exists( $zip, 'setCompressionName' );
 
-		$filter = new \RecursiveCallbackFilterIterator(
-			new \RecursiveDirectoryIterator( $source_dir, \FilesystemIterator::SKIP_DOTS ),
-			function ( $current ) use ( $source_dir, $skip_paths ) {
-				if ( $current->isLink() ) {
-					return false;
-				}
-				$relative = ltrim( substr( wp_normalize_path( $current->getPathname() ), strlen( $source_dir ) ), '/' );
-				return '' === $relative ? true : ! $this->should_skip( $relative, $skip_paths );
-			}
-		);
-		$iterator = new \RecursiveIteratorIterator( $filter, \RecursiveIteratorIterator::SELF_FIRST );
+		$iterator = $this->content_iterator( $source_dir, $skip_paths );
 
 		$seen = 0;
 		foreach ( $iterator as $item ) {
@@ -779,6 +762,30 @@ class Archive_Builder {
 		if ( ! $zip->close() ) {
 			throw new \RuntimeException( esc_html__( 'Could not finalize the files archive.', 'sandywp-cloner' ) );
 		}
+	}
+
+	/**
+	 * Iterate $source_dir depth-first (directories before their children), pruning skipped
+	 * paths so an excluded tree is never descended into. Symlinks are dropped, and so is
+	 * anything PHP cannot read: managed hosts leave root-owned files in wp-content (WP Engine's
+	 * nightly `mysql.sql` snapshot, for one), and one unreadable file must not abort the clone.
+	 *
+	 * @param string   $source_dir Absolute directory (normalized, no trailing slash).
+	 * @param string[] $skip_paths Relative paths (files or directories) to skip.
+	 * @return \RecursiveIteratorIterator
+	 */
+	private function content_iterator( $source_dir, array $skip_paths ) {
+		$filter = new \RecursiveCallbackFilterIterator(
+			new \RecursiveDirectoryIterator( $source_dir, \FilesystemIterator::SKIP_DOTS ),
+			function ( $current ) use ( $source_dir, $skip_paths ) {
+				if ( $current->isLink() || ! $current->isReadable() ) {
+					return false;
+				}
+				$relative = ltrim( substr( wp_normalize_path( $current->getPathname() ), strlen( $source_dir ) ), '/' );
+				return '' === $relative ? true : ! $this->should_skip( $relative, $skip_paths );
+			}
+		);
+		return new \RecursiveIteratorIterator( $filter, \RecursiveIteratorIterator::SELF_FIRST );
 	}
 
 	/**
