@@ -254,9 +254,30 @@ class Archive_Builder {
 	 * @param callable      $emit          function( string $sql ): void
 	 * @param array         $options       Row-level exclusions (see build()).
 	 * @param callable|null $should_cancel Cancellation probe.
+	 * @throws \RuntimeException When rows read back do not match the table being dumped.
 	 * @throws Cancelled On cancellation.
 	 */
 	public function dump_database_to( callable $emit, array $options, $should_cancel = null ) {
+		$db = Raw_Db::open();
+		try {
+			$this->dump_with( $db, $emit, $options, $should_cancel );
+		} finally {
+			$db->close();
+		}
+	}
+
+	/**
+	 * Body of dump_database_to(). Every read goes through $db, never $wpdb, so a `query` filter or
+	 * db.php drop-in that rewrites queries cannot make the schema and the rows disagree.
+	 *
+	 * @param Raw_Db        $db            Raw reader.
+	 * @param callable      $emit          function( string $sql ): void
+	 * @param array         $options       Row-level exclusions (see build()).
+	 * @param callable|null $should_cancel Cancellation probe.
+	 * @throws \RuntimeException When rows read back do not match the table being dumped.
+	 * @throws Cancelled On cancellation.
+	 */
+	private function dump_with( Raw_Db $db, callable $emit, array $options, $should_cancel ) {
 		global $wpdb;
 
 		// Pin a permissive sql_mode for the import session, exactly as mysqldump does. The worker's
@@ -266,10 +287,13 @@ class Archive_Builder {
 		// single failed statement breaks the `mariadb` stdin pipe. NO_AUTO_VALUE_ON_ZERO also keeps an
 		// explicit 0 in an AUTO_INCREMENT primary key from being renumbered. Restored at the tail.
 		//
+		// TIME_ZONE matches the reader's UTC session (Raw_Db::open), so TIMESTAMP values round-trip.
+		//
 		// autocommit=0 + per-batch COMMIT (below) so the worker's MariaDB fsyncs once per batch,
 		// not once per row a row-by-row autocommit import of large tables is disk-bound.
 		$emit(
 			"SET NAMES utf8mb4;\n"
+			. "SET TIME_ZONE='+00:00';\n"
 			. "SET @OLD_SQL_MODE=@@SQL_MODE;\n"
 			. "SET SQL_MODE='NO_AUTO_VALUE_ON_ZERO';\n"
 			. "SET FOREIGN_KEY_CHECKS=0;\nSET UNIQUE_CHECKS=0;\nSET autocommit=0;\n"
@@ -278,16 +302,14 @@ class Archive_Builder {
 		// base_prefix (not prefix) so a multisite dump captures the network + ALL per-blog tables
 		// (wp_blogs, wp_site, wp_sitemeta, wp_2_*, …) no matter which blog the cloner runs from. On
 		// single-site base_prefix === prefix, so this is a no-op there.
-		$like = $wpdb->esc_like( $wpdb->base_prefix ) . '%';
+		$like = $db->escape( $wpdb->esc_like( $wpdb->base_prefix ) . '%' );
 		// SHOW FULL TABLES (not SHOW TABLES) so VIEWs can be told apart from base tables by
 		// Table_type. A view must be created AFTER every table it selects from, or the import dies
 		// with "Table … doesn't exist" the moment the alphabetical order puts the view first
 		// (mysqldump solves this with placeholder tables; we simply emit views last).
-		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- export needs the live table list.
-		$rows_full = $wpdb->get_results( $wpdb->prepare( 'SHOW FULL TABLES LIKE %s', $like ), ARRAY_N );
-		$tables    = array();
-		$views     = array();
-		foreach ( (array) $rows_full as $row ) {
+		$tables = array();
+		$views  = array();
+		foreach ( $db->query_rows( "SHOW FULL TABLES LIKE '{$like}'" ) as $row ) {
 			if ( ! isset( $row[0] ) ) {
 				continue;
 			}
@@ -298,20 +320,15 @@ class Archive_Builder {
 			}
 		}
 
-		foreach ( (array) $tables as $table ) {
+		foreach ( $tables as $table ) {
 			$this->maybe_cancel( $should_cancel );
 			// $table comes straight from SHOW TABLES a real DB identifier, never user input.
 			// Guard anyway: a backtick is the only character that could break out of the
-			// `…`-quoted interpolation below, and no real table name contains one. This keeps every
-			// interpolated identifier provably safe (the values can't be bound as %s parameters, and
-			// the %i identifier placeholder needs WP 6.2 while this plugin supports 5.8+).
+			// `…`-quoted interpolation below, and no real table name contains one.
 			if ( ! is_string( $table ) || '' === $table || false !== strpos( $table, '`' ) ) {
 				continue;
 			}
-			// $table validated above (real, backtick-free identifier from SHOW TABLES). The query
-			// only READS the schema, so the SchemaChange flag is a false positive.
-			// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.PreparedSQL.NotPrepared, WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.DirectDatabaseQuery.SchemaChange, PluginCheck.Security.DirectDB.UnescapedDBParameter -- see note above.
-			$create = $wpdb->get_row( "SHOW CREATE TABLE `{$table}`", ARRAY_N );
+			$create = $db->query_row( "SHOW CREATE TABLE `{$table}`" );
 			if ( ! $create || ! isset( $create[1] ) ) {
 				continue;
 			}
@@ -324,6 +341,14 @@ class Archive_Builder {
 				continue;
 			}
 
+			// The columns SHOW CREATE TABLE just described; every page of rows must match them.
+			$columns = array_map(
+				static function ( $row ) {
+					return (string) $row[0];
+				},
+				$db->query_rows( "SHOW COLUMNS FROM `{$table}`" )
+			);
+
 			// Page through the table emitting multi-row INSERTs, COMMITting once per page so the
 			// worker's MariaDB fsyncs once per batch (not per row). Prefer KEYSET (seek) paging
 			// over LIMIT/OFFSET: OFFSET makes the DB re-scan and throw away every preceding row on
@@ -331,10 +356,9 @@ class Archive_Builder {
 			// (postmeta/usermeta) and is the dominant cost of a large clone. Seeking on the primary
 			// key reads only the next page each time (O(n) total). Tables with a composite primary
 			// key (or none) fall back to OFFSET; those are small here, so the quadratic cost is moot.
-			$filters     = $this->row_filter( $table, $options );
-			$key         = $this->keyset_column( $table );
-			$limit       = 500;
-			$columns_sql = null;
+			$filters = $this->row_filter( $db, $table, $options );
+			$key     = $this->keyset_column( $db, $table );
+			$limit   = 500;
 
 			if ( null !== $key ) {
 				$cursor = null;
@@ -342,22 +366,16 @@ class Archive_Builder {
 					$this->maybe_cancel( $should_cancel );
 					$clauses = $filters;
 					if ( null !== $cursor ) {
-						// $key is a validated (backtick-free) primary-key column identifier from
-						// SHOW KEYS, not user input; the cursor VALUE is bound with %s. The %i
-						// identifier placeholder needs WP 6.2 while this plugin supports 5.8+.
-						// phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- identifier interpolation; the value is bound.
-						$clauses[] = $wpdb->prepare( "`{$key}` > %s", $cursor );
+						$clauses[] = "`{$key}` > '" . $db->escape( $cursor ) . "'";
 					}
 					$where = $clauses ? ' WHERE ' . implode( ' AND ', $clauses ) : '';
-					// $where is built from $wpdb->prepare()/static literals; $table/$key are validated (backtick-free) identifiers from SHOW TABLES/SHOW KEYS; LIMIT is bound.
-					// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.PreparedSQL.NotPrepared, WordPress.DB.PreparedSQL.InterpolatedNotPrepared, PluginCheck.Security.DirectDB.UnescapedDBParameter -- see note above.
-					$rows  = $wpdb->get_results( "SELECT * FROM `{$table}`{$where} ORDER BY `{$key}` ASC " . $wpdb->prepare( 'LIMIT %d', $limit ), ARRAY_A );
-					$count = count( (array) $rows );
-					$this->emit_insert_batches( $emit, $table, (array) $rows, $columns_sql );
+					$page  = $this->read_page( $db, $table, $columns, "SELECT * FROM `{$table}`{$where} ORDER BY `{$key}` ASC LIMIT {$limit}" );
+					$count = count( $page['rows'] );
+					$this->emit_insert_batches( $db, $emit, $table, $page );
 					$emit( "COMMIT;\n" );
 					if ( $count > 0 ) {
 						// Advance the cursor to the last (highest-key) row of this page.
-						$cursor = $rows[ $count - 1 ][ $key ];
+						$cursor = $page['rows'][ $count - 1 ][ array_search( $key, $columns, true ) ];
 					}
 				} while ( $count === $limit );
 			} else {
@@ -365,10 +383,9 @@ class Archive_Builder {
 				do {
 					$this->maybe_cancel( $should_cancel );
 					$where = $filters ? ' WHERE ' . implode( ' AND ', $filters ) : '';
-					// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.PreparedSQL.NotPrepared, WordPress.DB.PreparedSQL.InterpolatedNotPrepared, PluginCheck.Security.DirectDB.UnescapedDBParameter -- $where is built from $wpdb->prepare()/static literals; LIMIT/OFFSET are bound; $table is a validated (backtick-free) identifier from SHOW TABLES.
-					$rows  = $wpdb->get_results( "SELECT * FROM `{$table}`{$where}" . $wpdb->prepare( ' LIMIT %d OFFSET %d', $limit, $offset ), ARRAY_A );
-					$count = count( (array) $rows );
-					$this->emit_insert_batches( $emit, $table, (array) $rows, $columns_sql );
+					$page  = $this->read_page( $db, $table, $columns, "SELECT * FROM `{$table}`{$where} LIMIT {$limit} OFFSET {$offset}" );
+					$count = count( $page['rows'] );
+					$this->emit_insert_batches( $db, $emit, $table, $page );
 					$emit( "COMMIT;\n" );
 					$offset += $limit;
 				} while ( $count === $limit );
@@ -384,8 +401,7 @@ class Archive_Builder {
 			if ( ! is_string( $view ) || '' === $view || false !== strpos( $view, '`' ) ) {
 				continue;
 			}
-			// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.PreparedSQL.NotPrepared, WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.DirectDatabaseQuery.SchemaChange, PluginCheck.Security.DirectDB.UnescapedDBParameter -- validated identifier; read-only schema query.
-			$create_view = $wpdb->get_row( "SHOW CREATE VIEW `{$view}`", ARRAY_N );
+			$create_view = $db->query_row( "SHOW CREATE VIEW `{$view}`" );
 			if ( ! $create_view || ! isset( $create_view[1] ) ) {
 				continue;
 			}
@@ -406,22 +422,81 @@ class Archive_Builder {
 	}
 
 	/**
+	 * Read one page of a table's rows and refuse it unless it really came from that table with
+	 * exactly the columns its CREATE TABLE has. A query rewriter that swaps table or column names
+	 * would otherwise produce a dump that fails to import, or silently fills the table with another
+	 * table's rows.
+	 *
+	 * @param Raw_Db   $db      Raw reader.
+	 * @param string   $table   Table being dumped.
+	 * @param string[] $columns The table's columns, from SHOW COLUMNS.
+	 * @param string   $sql     The page's SELECT.
+	 * @return array Raw_Db::query() result; no rows if the query failed.
+	 * @throws \RuntimeException When the rows do not belong to $table.
+	 */
+	private function read_page( Raw_Db $db, $table, array $columns, $sql ) {
+		$page = $db->query( $sql );
+		if ( ! $page ) {
+			return array(
+				'fields' => array(),
+				'rows'   => array(),
+			);
+		}
+		if ( $page['rows'] ) {
+			$this->assert_rows_match_table( $table, $columns, $page['fields'] );
+		}
+		return $page;
+	}
+
+	/**
+	 * @param string   $table   Table being dumped.
+	 * @param string[] $columns The table's columns, from SHOW COLUMNS.
+	 * @param array[]  $fields  Result fields (`name`, `orgtable`).
+	 * @throws \RuntimeException When the fields are not exactly $table's columns.
+	 */
+	private function assert_rows_match_table( $table, array $columns, array $fields ) {
+		$names       = array_column( $fields, 'name' );
+		$from_tables = array_values( array_unique( array_filter( array_column( $fields, 'orgtable' ), 'strlen' ) ) );
+		$wrong_table = array_filter(
+			$from_tables,
+			static function ( $orgtable ) use ( $table ) {
+				return 0 !== strcasecmp( $orgtable, $table );
+			}
+		);
+		if ( $names === $columns && ! $wrong_table ) {
+			return;
+		}
+		throw new \RuntimeException(
+			sprintf(
+				/* translators: 1: table name, 2: table it was read from, 3: columns read, 4: columns the table has. */
+				esc_html__( 'Table %1$s: rows were read back from %2$s with columns [%3$s], but the table has columns [%4$s]. A plugin or db.php drop-in is rewriting database queries, so the export was stopped instead of writing a database that would not import. Deactivate the plugin that rewrites queries (for example a compatibility mode) and try again.', 'sandywp-cloner' ),
+				esc_html( $table ),
+				esc_html( $from_tables ? implode( ', ', $from_tables ) : $table ),
+				esc_html( implode( ', ', $names ) ),
+				esc_html( implode( ', ', $columns ) )
+			)
+		);
+	}
+
+	/**
 	 * Build the WHERE clause for a table's row export. Transients are always dropped;
 	 * revisions and spam/trashed comments are dropped when the user opted in.
 	 *
+	 * @param Raw_Db $db      Raw reader (escapes the LIKE patterns).
 	 * @param string $table   Fully-qualified table name.
 	 * @param array  $options Row-level exclusions (see build()).
 	 * @return string[] Zero or more SQL clause strings (no leading WHERE); combined with AND by
 	 *                  the caller, which also appends the keyset cursor predicate.
 	 */
-	private function row_filter( $table, array $options ) {
+	private function row_filter( Raw_Db $db, $table, array $options ) {
 		global $wpdb;
 		$clauses = array();
 
 		if ( $table === $wpdb->options ) {
-			// Transients are regenerated on the sandbox never worth shipping.
-			$clauses[] = $wpdb->prepare( 'option_name NOT LIKE %s', $wpdb->esc_like( '_transient_' ) . '%' );
-			$clauses[] = $wpdb->prepare( 'option_name NOT LIKE %s', $wpdb->esc_like( '_site_transient_' ) . '%' );
+			// Transients are regenerated on the sandbox never worth shipping. Not $wpdb->prepare():
+			// its "%" placeholder token is only undone by $wpdb's own `query` filter.
+			$clauses[] = "option_name NOT LIKE '" . $db->escape( $wpdb->esc_like( '_transient_' ) . '%' ) . "'";
+			$clauses[] = "option_name NOT LIKE '" . $db->escape( $wpdb->esc_like( '_site_transient_' ) . '%' ) . "'";
 		}
 		if ( ! empty( $options['exclude_revisions'] ) && $table === $wpdb->posts ) {
 			$clauses[] = "post_type <> 'revision'";
@@ -438,20 +513,17 @@ class Archive_Builder {
 	 * pagination cursor. Returns null for a composite primary key or none, so the caller falls
 	 * back to OFFSET paging. Read from SHOW KEYS, so the value is a real column identifier.
 	 *
+	 * @param Raw_Db $db    Raw reader.
 	 * @param string $table Fully-qualified table name.
 	 * @return string|null Primary-key column name, or null.
 	 */
-	private function keyset_column( $table ) {
-		global $wpdb;
-		// $table is a validated (backtick-free) identifier from SHOW TABLES, not user input; it
-		// can't be a bound %s parameter, and the %i identifier placeholder needs WP 6.2 while this
-		// plugin supports 5.8+.
-		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.PreparedSQL.NotPrepared, WordPress.DB.PreparedSQL.InterpolatedNotPrepared, PluginCheck.Security.DirectDB.UnescapedDBParameter -- see note above.
-		$keys = $wpdb->get_results( "SHOW KEYS FROM `{$table}` WHERE Key_name = 'PRIMARY'", ARRAY_A );
-		if ( ! is_array( $keys ) || count( $keys ) !== 1 ) {
+	private function keyset_column( Raw_Db $db, $table ) {
+		$keys = $db->query_rows( "SHOW KEYS FROM `{$table}` WHERE Key_name = 'PRIMARY'" );
+		if ( count( $keys ) !== 1 ) {
 			return null;
 		}
-		$column = isset( $keys[0]['Column_name'] ) ? (string) $keys[0]['Column_name'] : '';
+		// SHOW KEYS columns: Table, Non_unique, Key_name, Seq_in_index, Column_name, ...
+		$column = isset( $keys[0][4] ) ? (string) $keys[0][4] : '';
 		// Same backtick guard as the table name: the column is interpolated into `…`-quoted SQL by
 		// the caller, so reject anything that could break out of the quotes (real column names
 		// never contain a backtick).
@@ -463,23 +535,23 @@ class Archive_Builder {
 
 	/**
 	 * Emit a page of rows as one or more multi-row INSERTs, each kept under ~512 KB so it stays
-	 * within max_allowed_packet. The backtick-quoted column list is computed once from the first
-	 * row and reused across pages via the by-ref $columns_sql.
+	 * within max_allowed_packet. The column list comes from the page's own result metadata.
 	 *
-	 * @param callable    $emit        function( string $sql ): void
-	 * @param string      $table       Table name (identifier).
-	 * @param array       $rows        Rows as associative arrays (column => value).
-	 * @param string|null $columns_sql Column list, set on first use; passed by reference.
+	 * @param Raw_Db   $db    Raw reader (escapes values).
+	 * @param callable $emit  function( string $sql ): void
+	 * @param string   $table Table name (identifier).
+	 * @param array    $page  Raw_Db::query() result.
 	 */
-	private function emit_insert_batches( callable $emit, $table, array $rows, &$columns_sql ) {
-		$batch = '';
-		foreach ( $rows as $row ) {
-			if ( null === $columns_sql ) {
-				$columns_sql = '`' . implode( '`,`', array_keys( $row ) ) . '`';
-			}
+	private function emit_insert_batches( Raw_Db $db, callable $emit, $table, array $page ) {
+		if ( ! $page['rows'] ) {
+			return;
+		}
+		$columns_sql = '`' . implode( '`,`', array_column( $page['fields'], 'name' ) ) . '`';
+		$batch       = '';
+		foreach ( $page['rows'] as $row ) {
 			$values = array();
 			foreach ( $row as $value ) {
-				$values[] = $this->sql_value( $value );
+				$values[] = $this->sql_value( $db, $value );
 			}
 			$tuple = '(' . implode( ',', $values ) . ')';
 			if ( '' !== $batch && strlen( $batch ) + strlen( $tuple ) + 1 > 524288 ) {
@@ -499,21 +571,18 @@ class Archive_Builder {
 	 * quoting raw binary as a utf8mb4 string corrupts it and can overflow the column
 	 * ("Data too long"). Text and NULL keep their normal forms.
 	 *
-	 * @param string|null $value Raw column value from $wpdb.
+	 * @param Raw_Db      $db    Raw reader (escapes the value).
+	 * @param string|null $value Raw column value.
 	 * @return string SQL literal.
 	 */
-	private function sql_value( $value ) {
-		global $wpdb;
+	private function sql_value( Raw_Db $db, $value ) {
 		if ( null === $value ) {
 			return 'NULL';
 		}
 		if ( '' !== $value && ! $this->is_utf8( $value ) ) {
 			return '0x' . bin2hex( $value );
 		}
-		// esc_sql() replaces literal "%" with WordPress's per-request placeholder token; that
-		// token is only stripped inside $wpdb->prepare(). Since this value goes straight into
-		// the dump, remove it so "%" (e.g. in URLs) survives instead of leaking "{hash}".
-		return "'" . $wpdb->remove_placeholder_escape( esc_sql( $value ) ) . "'";
+		return "'" . $db->escape( $value ) . "'";
 	}
 
 	/**
