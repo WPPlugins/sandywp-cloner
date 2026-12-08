@@ -2,9 +2,9 @@
 Contributors: sandywphq, rizaardiyanto
 Tags: migration, clone, staging, sandbox, backup
 Requires at least: 5.8
-Tested up to: 7.1
+Tested up to: 7.2
 Requires PHP: 7.4
-Stable tag: 4.8.6
+Stable tag: 4.8.7
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -83,6 +83,9 @@ Your SandyWP URL and API token are stored in your site's options so you can re-c
 3. Your sandbox is live, with a direct link and a one-click logged-in admin login.
 
 == Changelog ==
+
+= 4.8.7 =
+* Compatibility: marked as tested with WordPress 7.2. No code changes.
 
 = 4.8.6 =
 * Fixed: exports from sites where a plugin rewrites database queries (e.g. PublishPress Cart compatibility mode) could produce a dump whose rows don't match the table schema, failing the import with "Unknown column". The cloner now reads the database through its own connection and refuses to write an inconsistent dump.
